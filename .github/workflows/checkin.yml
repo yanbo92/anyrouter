@@ -1,7 +1,7 @@
 name: AnyRouter 自动签到
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    - cron: '0 0,4,10 * * *' # 北京时间 08:00、12:00、18:00
   workflow_dispatch:
 
 jobs:
