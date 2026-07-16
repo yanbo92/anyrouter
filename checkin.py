@@ -152,10 +152,11 @@ async def check_in_account(account_info, account_index):
 	"""为单个账号执行签到操作
 
 	Returns:
-		tuple: (success: bool, user_info: str, reward: float)
+		tuple: (success: bool, user_info: str, reward: float, current_info: dict)
 		       success - 签到是否成功
 		       user_info - 用户信息文本
 		       reward - 签到奖励金额
+		       current_info - 当前余额和已用额度
 	"""
 	account_name = f'Account {account_index + 1}'
 	print(f'\n[PROCESSING] Starting to process {account_name}')
@@ -166,19 +167,19 @@ async def check_in_account(account_info, account_index):
 
 	if not api_user:
 		print(f'[FAILED] {account_name}: API user identifier not found')
-		return False, None, 0
+		return False, None, 0, None
 
 	# 解析用户 cookies
 	user_cookies = parse_cookies(cookies_data)
 	if not user_cookies:
 		print(f'[FAILED] {account_name}: Invalid configuration format')
-		return False, None, 0
+		return False, None, 0, None
 
 	# 步骤1：获取 WAF cookies
 	waf_cookies = await get_waf_cookies_with_playwright(account_name)
 	if not waf_cookies:
 		print(f'[FAILED] {account_name}: Unable to get WAF cookies')
-		return False, None, 0
+		return False, None, 0, None
 
 	# 步骤2：使用 httpx 进行 API 请求
 	client = httpx.Client(http2=True, timeout=30.0)
@@ -222,56 +223,49 @@ async def check_in_account(account_info, account_index):
 		# 获取签到后的用户信息
 		user_info_after = get_user_info(client, headers)
 
-		# 构建详细的用户信息文本
+		# 构建当前用户信息文本
 		reward = 0  # 默认奖励为0
 		if user_info_before and user_info_after:
-			# 如果两次都获取成功，显示详细对比
 			before_quota = user_info_before.get('quota', 0)
-			before_used = user_info_before.get('used_quota', 0)
 			after_quota = user_info_after.get('quota', 0)
-			after_used = user_info_after.get('used_quota', 0)
-
-			# 计算签到奖励
 			reward = after_quota - before_quota
 
+		current_info = user_info_after or user_info_before
+		if current_info:
+			current_quota = current_info.get('quota', 0)
+			current_used = current_info.get('used_quota', 0)
 			user_info_text = f"""🆔 账户ID: {api_user}
-💰 签到前余额: ${before_quota}, 已用: ${before_used}
-💰 签到后余额: ${after_quota}, 已用: ${after_used}
-🎁 签到奖励: ${reward}"""
-		elif user_info_before:
-			# 只有签到前信息
-			user_info_text = f"🆔 账户ID: {api_user}\n" + user_info_before.get('display_text', '信息获取失败')
-		elif user_info_after:
-			# 只有签到后信息
-			user_info_text = f"🆔 账户ID: {api_user}\n" + user_info_after.get('display_text', '信息获取失败')
+💰 当前余额: ${current_quota}
+📊 已用额度: ${current_used}
+🎁 本次奖励: ${reward}"""
 
 		if response.status_code == 200:
 			try:
 				result = response.json()
 				if result.get('ret') == 1 or result.get('code') == 0 or result.get('success'):
 					print(f'[SUCCESS] {account_name}: Check-in successful!')
-					return True, user_info_text, reward
+					return True, user_info_text, reward, current_info
 				else:
 					error_msg = result.get('msg', result.get('message', 'Unknown error'))
 					print(f'[FAILED] {account_name}: Check-in failed - {error_msg}')
-					return False, user_info_text, reward
+					return False, user_info_text, reward, current_info
 			except json.JSONDecodeError:
 				# 如果不是 JSON 响应，检查是否包含成功标识
 				if 'success' in response.text.lower():
 					print(f'[SUCCESS] {account_name}: Check-in successful!')
-					return True, user_info_text, reward
+					return True, user_info_text, reward, current_info
 				else:
 					print(f'[FAILED] {account_name}: Check-in failed - Invalid response format')
-					return False, user_info_text, reward
+					return False, user_info_text, reward, current_info
 		else:
 			print(f'[FAILED] {account_name}: Check-in failed - HTTP {response.status_code}')
-			return False, user_info_text, reward
+			return False, user_info_text, reward, current_info
 
 	except Exception as e:
 		error_msg = f'Error occurred during check-in process - {str(e)[:50]}...'
 		print(f'[FAILED] {account_name}: {error_msg}')
 		user_info_text = f'🆔 账户ID: {api_user}\n❌ 处理异常: {str(e)[:50]}...'
-		return False, user_info_text, 0
+		return False, user_info_text, 0, None
 	finally:
 		client.close()
 
@@ -299,12 +293,15 @@ async def main():
 	notification_content = []
 	total_reward = 0  # 总奖励金额
 	rewards_per_account = []  # 各账号奖励明细
+	title_user_info = None
 
 	for i, account in enumerate(accounts):
 		try:
-			success, user_info, reward = await check_in_account(account, i)
+			success, user_info, reward, current_info = await check_in_account(account, i)
 			if success:
 				success_count += 1
+			if i == 0:
+				title_user_info = current_info
 			total_reward += reward  # 累计奖励
 			rewards_per_account.append(reward)
 			# 收集通知内容
@@ -377,7 +374,18 @@ async def main():
 	has_failure = success_count < total_count
 
 	# 每次签到完成后都发送通知
-	title = f'AnyRouter 签到{result_status} ({success_count}/{total_count}) - 奖励${round(total_reward, 2)} - {end_time.strftime("%Y-%m-%d %H:%M:%S")}'
+	if total_count == 1:
+		status_text = '成功' if success_count == 1 else '失败'
+		title = status_text
+		if success_count == 1:
+			reward_text = f'{round(total_reward, 2):g}'
+			title += f'｜+${reward_text}'
+		if title_user_info:
+			quota_text = f'{title_user_info.get("quota", 0):g}'
+			used_text = f'{title_user_info.get("used_quota", 0):g}'
+			title += f'｜余额{quota_text}｜已用{used_text}'
+	else:
+		title = f'AnyRouter 签到{result_status} ({success_count}/{total_count}) - 奖励${round(total_reward, 2)} - {end_time.strftime("%Y-%m-%d %H:%M:%S")}'
 
 	reason = []
 	if has_reward:
