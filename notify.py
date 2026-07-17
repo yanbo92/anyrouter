@@ -1,9 +1,9 @@
 import os
-import ssl
 import smtplib
-from email.utils import formataddr, parseaddr
-from email.mime.text import MIMEText
+import ssl
 from email.header import Header
+from email.mime.text import MIMEText
+from email.utils import formataddr, parseaddr
 from typing import Literal
 
 import httpx
@@ -25,6 +25,7 @@ class NotificationKit:
 		self.email_use_ssl: str | None = os.getenv('EMAIL_USE_SSL')
 		self.smtp_timeout: float = float(os.getenv('SMTP_TIMEOUT', '30'))
 		self.smtp_debug: bool = (os.getenv('SMTP_DEBUG', '0').lower() in ['1', 'true', 'yes'])
+		self.bark_url = os.getenv('BARK_URL', '').rstrip('/')
 		self.pushplus_token = os.getenv('PUSHPLUS_TOKEN')
 		self.server_push_key = os.getenv('SERVERPUSHKEY')
 		self.dingding_webhook = os.getenv('DINGDING_WEBHOOK')
@@ -135,6 +136,15 @@ class NotificationKit:
 			f'Last error: {last_error}'
 		)
 
+	def send_bark(self, title: str, content: str):
+		if not self.bark_url:
+			raise ValueError('Bark URL not configured')
+
+		data = {'title': title, 'body': content, 'group': 'AnyRouter'}
+		with httpx.Client(timeout=30.0) as client:
+			response = client.post(self.bark_url, json=data)
+			response.raise_for_status()
+
 	def send_pushplus(self, title: str, content: str):
 		if not self.pushplus_token:
 			raise ValueError('PushPlus Token not configured')
@@ -181,17 +191,19 @@ class NotificationKit:
 		with httpx.Client(timeout=30.0) as client:
 			client.post(self.weixin_webhook, json=data)
 
-	def push_message(self, title: str, content: str, msg_type: Literal['text', 'html'] = 'text'):
+	def push_message(self, title: str, content: str):
 		notifications = [
-			('Email', lambda: self.send_email(title, content, msg_type)),
-			('PushPlus', lambda: self.send_pushplus(title, content)),
-			('Server Push', lambda: self.send_serverPush(title, content)),
-			('DingTalk', lambda: self.send_dingtalk(title, content)),
-			('Feishu', lambda: self.send_feishu(title, content)),
-			('WeChat Work', lambda: self.send_wecom(title, content)),
+			('Bark', self.bark_url, lambda: self.send_bark(title, content)),
+			('PushPlus', self.pushplus_token, lambda: self.send_pushplus(title, content)),
+			('Server Push', self.server_push_key, lambda: self.send_serverPush(title, content)),
+			('DingTalk', self.dingding_webhook, lambda: self.send_dingtalk(title, content)),
+			('Feishu', self.feishu_webhook, lambda: self.send_feishu(title, content)),
+			('WeChat Work', self.weixin_webhook, lambda: self.send_wecom(title, content)),
 		]
 
-		for name, func in notifications:
+		for name, configured, func in notifications:
+			if not configured:
+				continue
 			try:
 				func()
 				print(f'[{name}]: Message push successful!')

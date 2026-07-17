@@ -318,10 +318,10 @@ async def main():
 	end_time = datetime.now(tz)
 	time_info = f'⏰ 执行时间: {end_time.strftime("%Y-%m-%d %H:%M:%S %Z")}'
 
-	# 构建详细的邮件内容
-	email_content = [
-		'📧 AnyRouter 多账号自动签到报告',
-		'=' * 40,
+	# 构建详细的通知内容
+	notification_lines = [
+		'🔔 AnyRouter 多账号自动签到报告',
+		'=' * 36,
 		time_info,
 		'',
 		'📊 账号详情:',
@@ -331,14 +331,14 @@ async def main():
 	# 添加每个账号的详细信息
 	if notification_content:
 		for content in notification_content:
-			email_content.append(content)
-			email_content.append('')
+			notification_lines.append(content)
+			notification_lines.append('')
 	else:
-		email_content.append('❌ 未获取到账号信息')
-		email_content.append('')
+		notification_lines.append('❌ 未获取到账号信息')
+		notification_lines.append('')
 
 	# 添加统计摘要
-	email_content.extend([
+	notification_lines.extend([
 		'📈 统计摘要:',
 		'-' * 20,
 		f'✅ 签到成功: {success_count}/{total_count}',
@@ -348,18 +348,18 @@ async def main():
 
 	if success_count == total_count:
 		result_status = '成功'
-		email_content.append('🎉 所有账号签到成功！')
+		notification_lines.append('🎉 所有账号签到成功！')
 	elif success_count > 0:
 		result_status = '部分成功'
-		email_content.append('⚠️  部分账号签到成功')
+		notification_lines.append('⚠️  部分账号签到成功')
 	else:
 		result_status = '失败'
-		email_content.append('🚨 所有账号签到失败')
+		notification_lines.append('🚨 所有账号签到失败')
 
-	email_content.append('')
-	email_content.append('📱 本邮件由AnyRouter自动签到脚本发送')
+	notification_lines.append('')
+	notification_lines.append('📱 本通知由 AnyRouter 自动签到脚本发送')
 
-	formatted_content = '\n'.join(email_content)
+	formatted_content = '\n'.join(notification_lines)
 
 	print(formatted_content)
 
@@ -394,8 +394,8 @@ async def main():
 		reason.append(f"签到失败 {total_count - success_count}个账号")
 	if not reason:
 		reason.append('签到完成')
-	print(f'\n[NOTIFICATION] 发送邮件通知 - 原因: {", ".join(reason)}')
-	notify.push_message(title, formatted_content, msg_type='text')
+	print(f'\n[NOTIFICATION] 发送 Bark 通知 - 原因: {", ".join(reason)}')
+	notify.push_message(title, formatted_content)
 
 	# 设置退出码
 	sys.exit(0 if success_count > 0 else 1)
