@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Read-only inspection of the current AnyRouter console controls."""
+
+import asyncio
+import json
+import os
+
+from playwright.async_api import async_playwright
+
+
+def parse_cookies(value):
+	if isinstance(value, dict):
+		return value
+	if isinstance(value, str):
+		return {
+			key.strip(): item.strip()
+			for item in value.split(';')
+			if '=' in item
+			for key, item in [item.split('=', 1)]
+		}
+	return {}
+
+
+async def main():
+	accounts = json.loads(os.environ['ANYROUTER_ACCOUNTS'])
+	account = accounts[0]
+	user_cookies = parse_cookies(account.get('cookies', {}))
+	api_user = str(account.get('api_user', ''))
+
+	async with async_playwright() as playwright:
+		browser = await playwright.chromium.launch(headless=True)
+		context = await browser.new_context(viewport={'width': 1920, 'height': 1080})
+		page = await context.new_page()
+		api_requests = []
+
+		def capture_request(request):
+			if '/api/' in request.url:
+				api_requests.append(f'{request.method} {request.url}')
+
+		page.on('request', capture_request)
+		await page.goto('https://anyrouter.top/login', wait_until='networkidle', timeout=60000)
+		waf_cookies = await context.cookies()
+		await context.add_cookies(
+			[
+				{
+					'name': name,
+					'value': value,
+					'domain': 'anyrouter.top',
+					'path': '/',
+				}
+				for name, value in user_cookies.items()
+			]
+		)
+		await page.goto('https://anyrouter.top/console/personal', wait_until='networkidle', timeout=60000)
+		await page.wait_for_timeout(2000)
+
+		print(f'URL {page.url}')
+		print(f'TITLE {await page.title()}')
+		print(f'WAF_COOKIE_NAMES {[cookie["name"] for cookie in waf_cookies]}')
+		print(f'USER_COOKIE_NAMES {sorted(user_cookies)}')
+		print(f'API_USER_PRESENT {bool(api_user)}')
+		print('VISIBLE_BUTTONS')
+		for text in await page.locator('button:visible').all_inner_texts():
+			cleaned = ' '.join(text.split())
+			if cleaned:
+				print(f'- {cleaned}')
+		print('VISIBLE_LINKS')
+		for text in await page.locator('a:visible').all_inner_texts():
+			cleaned = ' '.join(text.split())
+			if cleaned:
+				print(f'- {cleaned}')
+		print('PAGE_TEXT')
+		print((await page.locator('body').inner_text())[:12000])
+		print('API_REQUESTS')
+		for request in dict.fromkeys(api_requests):
+			print(f'- {request}')
+		await browser.close()
+
+
+if __name__ == '__main__':
+	asyncio.run(main())
