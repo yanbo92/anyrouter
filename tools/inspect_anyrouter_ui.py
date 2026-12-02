@@ -32,12 +32,25 @@ async def main():
 		context = await browser.new_context(viewport={'width': 1920, 'height': 1080})
 		page = await context.new_page()
 		api_requests = []
+		api_responses = []
 
 		def capture_request(request):
 			if '/api/' in request.url:
 				api_requests.append(f'{request.method} {request.url}')
 
+		async def capture_response(response):
+			if '/api/' not in response.url:
+				return
+			try:
+				body = await response.text()
+			except Exception:
+				body = '<unreadable>'
+			if len(body) > 1000:
+				body = body[:1000] + '...'
+			api_responses.append((response.status, response.request.method, response.url, body))
+
 		page.on('request', capture_request)
+		page.on('response', capture_response)
 		await page.goto('https://anyrouter.top/login', wait_until='networkidle', timeout=60000)
 		waf_cookies = await context.cookies()
 		await context.add_cookies(
@@ -71,9 +84,20 @@ async def main():
 				print(f'- {cleaned}')
 		print('PAGE_TEXT')
 		print((await page.locator('body').inner_text())[:12000])
+		print('VISIBLE_INPUTS')
+		for input_locator in await page.locator('input:visible').all():
+			print(await input_locator.evaluate(
+				"element => ({type: element.type, name: element.name, id: element.id, placeholder: element.placeholder, autocomplete: element.autocomplete})"
+			))
+		print('FORMS')
+		for form in await page.locator('form:visible').all():
+			print(await form.evaluate("element => ({action: element.action, method: element.method, html: element.outerHTML.slice(0, 4000)})"))
 		print('API_REQUESTS')
 		for request in dict.fromkeys(api_requests):
 			print(f'- {request}')
+		print('API_RESPONSES')
+		for status, method, url, body in api_responses:
+			print(f'- {status} {method} {url} {body}')
 		await browser.close()
 
 
