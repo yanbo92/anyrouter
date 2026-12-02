@@ -20,9 +20,7 @@
 
 ### 2. 获取账号信息
 
-对于每个需要签到的账号，你需要获取：
-1. **Cookies**: 用于身份验证
-2. **API User**: 用于请求头的 new-api-user 参数
+对于每个需要签到的账号，你需要获取身份 Cookie。旧版账号还需要 `api_user`，新版账号使用 `new_api_refresh` Cookie 后可以从刷新响应中自动获取用户 ID。
 
 #### 获取 Cookies：
 1. 打开浏览器，访问 https://anyrouter.top/
@@ -30,10 +28,10 @@
 3. 打开开发者工具 (F12)
 4. 切换到 "Application" 或 "存储" 选项卡
 5. 找到 "Cookies" 选项
-6. 复制所有 cookies
+6. 复制所有 cookies。新版重点确认存在 `new_api_refresh` 和 `new_api_has_session`
 
 #### 获取 API User：
-通常在网站的用户设置或 API 设置中可以找到，每个账号都有唯一的标识。
+旧版账号需要在 Network 面板中找到 `New-Api-User` 请求头。使用 `new_api_refresh` 的新版账号可以省略此字段。
 
 ### 3. 设置 GitHub Environment Secret
 
@@ -66,9 +64,11 @@
 ]
 ```
 
-接下来获取 cookies 与 api_user 的值。
+浏览器导出的 Cookie 数组也可以直接放入 `cookies` 字段。新版 New API 使用 `new_api_refresh` 换取短期访问令牌，`session` Cookie 属于旧版登录格式。
 
-通过 F12 工具，切到 Application 面板，拿到 session 的值，最好重新登录下，该值 1 个月有效期，但有可能提前失效，失效后报 401 错误，到时请再重新获取。
+旧版账号接下来获取 cookies 与 api_user 的值。
+
+通过 F12 工具，切到 Application 面板，拿到新版 `new_api_refresh` 的值和 `new_api_has_session=1`。旧版账号则拿 `session` 的值。最好重新登录后再复制，会话可能提前失效，失效后会返回 401。
 
 ![获取 cookies](./assets/request-session.png)
 

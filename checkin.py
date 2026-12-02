@@ -39,8 +39,9 @@ def load_accounts():
 			if not isinstance(account, dict):
 				print(f'ERROR: Account {i + 1} configuration format is incorrect')
 				return None
-			if 'cookies' not in account or 'api_user' not in account:
-				print(f'ERROR: Account {i + 1} missing required fields (cookies, api_user)')
+			cookies = parse_cookies(account.get('cookies', {}))
+			if 'cookies' not in account or ('api_user' not in account and 'new_api_refresh' not in cookies):
+				print(f'ERROR: Account {i + 1} missing required fields (cookies, api_user or new_api_refresh)')
 				return None
 
 		return accounts_data
@@ -54,6 +55,13 @@ def parse_cookies(cookies_data):
 	if isinstance(cookies_data, dict):
 		return cookies_data
 
+	if isinstance(cookies_data, list):
+		return {
+			str(cookie['name']): str(cookie['value'])
+			for cookie in cookies_data
+			if isinstance(cookie, dict) and cookie.get('name') and cookie.get('value') is not None
+		}
+
 	if isinstance(cookies_data, str):
 		cookies_dict = {}
 		for cookie in cookies_data.split(';'):
@@ -62,6 +70,37 @@ def parse_cookies(cookies_data):
 				cookies_dict[key] = value
 		return cookies_dict
 	return {}
+
+
+def refresh_auth_session(client, headers):
+	"""使用新版 New API 的 refresh cookie 获取 dashboard auth bundle"""
+	try:
+		response = client.post(
+			'https://anyrouter.top/api/user/auth/refresh',
+			headers=headers,
+			timeout=30,
+		)
+		if response.status_code != 200:
+			return None
+
+		payload = response.json()
+		data = payload.get('data', {})
+		access_token = data.get('access_token')
+		session_id = data.get('session', {}).get('sid')
+		user = data.get('user', {})
+		if not access_token or not session_id:
+			return None
+
+		refreshed_headers = headers.copy()
+		refreshed_headers.update(
+			{
+				'Authorization': f'Bearer {access_token}',
+				'X-Auth-Session': session_id,
+			}
+		)
+		return refreshed_headers, user
+	except (httpx.HTTPError, json.JSONDecodeError, AttributeError, TypeError):
+		return None
 
 
 async def get_waf_cookies_with_playwright(account_name: str):
@@ -163,16 +202,16 @@ async def check_in_account(account_info, account_index):
 
 	# 解析账号配置
 	cookies_data = account_info.get('cookies', {})
-	api_user = account_info.get('api_user', '')
-
-	if not api_user:
-		print(f'[FAILED] {account_name}: API user identifier not found')
-		return False, None, 0, None
+	api_user = str(account_info.get('api_user', '') or '')
 
 	# 解析用户 cookies
 	user_cookies = parse_cookies(cookies_data)
 	if not user_cookies:
 		print(f'[FAILED] {account_name}: Invalid configuration format')
+		return False, None, 0, None
+
+	if not api_user and 'new_api_refresh' not in user_cookies:
+		print(f'[FAILED] {account_name}: API user identifier not found')
 		return False, None, 0, None
 
 	# 步骤1：获取 WAF cookies
@@ -202,6 +241,19 @@ async def check_in_account(account_info, account_index):
 			'Sec-Fetch-Site': 'same-origin',
 			'new-api-user': api_user,
 		}
+
+		# 新版 New API 使用 refresh cookie 换取短期 dashboard token。
+		refreshed_auth = None
+		if 'new_api_refresh' in user_cookies:
+			refreshed_auth = refresh_auth_session(client, headers)
+			if not refreshed_auth:
+				print(f'[FAILED] {account_name}: New API refresh cookie is expired or invalid (HTTP 401)')
+				return False, None, 0, None
+			headers, refreshed_user = refreshed_auth
+			if not api_user and refreshed_user.get('id') is not None:
+				api_user = str(refreshed_user['id'])
+			if api_user:
+				headers['new-api-user'] = api_user
 
 		# 获取签到前的用户信息
 		user_info_before = get_user_info(client, headers)
