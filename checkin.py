@@ -216,7 +216,10 @@ async def check_in_account(account_info, account_index):
 		checkin_headers = headers.copy()
 		checkin_headers.update({'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest'})
 
-		response = client.post('https://anyrouter.top/api/user/sign_in', headers=checkin_headers, timeout=30)
+		response = client.post('https://anyrouter.top/api/user/checkin', headers=checkin_headers, timeout=30)
+		if response.status_code == 404:
+			# Keep compatibility with the legacy New API route during rollout.
+			response = client.post('https://anyrouter.top/api/user/sign_in', headers=checkin_headers, timeout=30)
 
 		print(f'[RESPONSE] {account_name}: Response status code {response.status_code}')
 
