@@ -4,6 +4,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 
 if hasattr(sys.stdout, 'reconfigure'):
@@ -96,6 +97,15 @@ async def main():
 		print('API_RESPONSES')
 		for status, method, url in api_responses:
 			print(f'- {status} {method} {url}')
+		print('SCRIPT_API_REFERENCES')
+		script_urls = await page.locator('script[src]').evaluate_all('elements => elements.map(element => element.src)')
+		for script_url in script_urls:
+			try:
+				content = await page.evaluate("url => fetch(url).then(response => response.text())", script_url)
+			except Exception:
+				continue
+			for match in re.finditer(r'.{0,100}/api/.{0,160}', content):
+				print(f'- {script_url.rsplit("/", 1)[-1]}: {" ".join(match.group().split())}')
 		await browser.close()
 
 
