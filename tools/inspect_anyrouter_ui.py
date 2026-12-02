@@ -125,6 +125,16 @@ async def main():
 		print('AFTER_PROBE_PAYLOAD_KEYS')
 		for method, url, keys in request_payloads:
 			print(f'- {method} {url} keys={keys}')
+		print('CHECKIN_ROUTE_PROBES')
+		for path in ['/api/user/checkin', '/api/user/sign_in']:
+			try:
+				probe = await page.evaluate(
+					"path => fetch(path, {method: 'GET', credentials: 'include'}).then(response => response.status)",
+					path,
+				)
+			except Exception as error:
+				probe = type(error).__name__
+			print(f'- GET {path} => {probe}')
 		print('SCRIPT_API_REFERENCES')
 		script_urls = await page.evaluate(
 			"performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('.js'))"
