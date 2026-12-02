@@ -6,6 +6,7 @@ from playwright.async_api import async_playwright
 
 
 async def main():
+	cookies = json.loads(os.environ['ANYROUTER_SESSION_PROBE'])
 	async with async_playwright() as playwright:
 		browser = await playwright.chromium.launch(headless=True)
 		context = await browser.new_context()
@@ -14,12 +15,8 @@ async def main():
 			await page.goto('https://anyrouter.top/login', wait_until='networkidle', timeout=60000)
 			await context.add_cookies(
 				[
-					{
-						'name': 'session',
-						'value': os.environ['ANYROUTER_SESSION_PROBE'],
-						'domain': 'anyrouter.top',
-						'path': '/',
-					}
+					{'name': name, 'value': value, 'domain': 'anyrouter.top', 'path': '/'}
+					for name, value in cookies.items()
 				]
 			)
 			result = await page.evaluate(
