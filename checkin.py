@@ -261,7 +261,10 @@ async def check_in_account(account_info, account_index):
 					print(f'[FAILED] {account_name}: Check-in failed - Invalid response format')
 					return False, user_info_text, reward, current_info
 		else:
-			print(f'[FAILED] {account_name}: Check-in failed - HTTP {response.status_code}')
+			if response.status_code == 401:
+				print(f'[FAILED] {account_name}: Check-in failed - session cookie expired or invalid (HTTP 401)')
+			else:
+				print(f'[FAILED] {account_name}: Check-in failed - HTTP {response.status_code}')
 			return False, user_info_text, reward, current_info
 
 	except Exception as e:
