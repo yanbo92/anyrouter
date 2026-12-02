@@ -4,6 +4,10 @@
 import asyncio
 import json
 import os
+import sys
+
+if hasattr(sys.stdout, 'reconfigure'):
+	sys.stdout.reconfigure(encoding='utf-8')
 
 from playwright.async_api import async_playwright
 
@@ -38,16 +42,10 @@ async def main():
 			if '/api/' in request.url:
 				api_requests.append(f'{request.method} {request.url}')
 
-		async def capture_response(response):
+		def capture_response(response):
 			if '/api/' not in response.url:
 				return
-			try:
-				body = await response.text()
-			except Exception:
-				body = '<unreadable>'
-			if len(body) > 1000:
-				body = body[:1000] + '...'
-			api_responses.append((response.status, response.request.method, response.url, body))
+			api_responses.append((response.status, response.request.method, response.url))
 
 		page.on('request', capture_request)
 		page.on('response', capture_response)
@@ -96,8 +94,8 @@ async def main():
 		for request in dict.fromkeys(api_requests):
 			print(f'- {request}')
 		print('API_RESPONSES')
-		for status, method, url, body in api_responses:
-			print(f'- {status} {method} {url} {body}')
+		for status, method, url in api_responses:
+			print(f'- {status} {method} {url}')
 		await browser.close()
 
 
