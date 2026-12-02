@@ -21,14 +21,40 @@ async def main():
 			)
 			result = await page.evaluate(
 				"""async () => {
+					const refresh = await fetch('/api/user/auth/refresh', {
+						method: 'POST',
+						credentials: 'include',
+					});
+					let refreshBody = null;
+					try { refreshBody = await refresh.json(); } catch (_) {}
+					const refreshData = refreshBody?.data ?? {};
+					const candidates = [
+						refreshData.token,
+						refreshData.access_token,
+						refreshData.accessToken,
+						refreshBody?.token,
+						refreshBody?.access_token,
+					].filter(value => typeof value === 'string' && value);
 					const response = await fetch('/api/user/self', {credentials: 'include'});
 					let body = null;
 					try { body = await response.json(); } catch (_) {}
+					const bearerStatuses = [];
+					for (const token of candidates) {
+						const bearer = await fetch('/api/user/self', {
+							credentials: 'include',
+							headers: {Authorization: `Bearer ${token}`},
+						});
+						bearerStatuses.push(bearer.status);
+					}
 					return {
+						refreshStatus: refresh.status,
+						refreshKeys: Object.keys(refreshBody ?? {}),
+						refreshDataKeys: Object.keys(refreshData),
 						status: response.status,
 						success: body?.success === true,
 						id: body?.data?.id ?? null,
 						username: body?.data?.username ?? null,
+						bearerStatuses,
 					};
 				}"""
 			)
