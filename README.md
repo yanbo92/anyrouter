@@ -68,7 +68,7 @@
 
 旧版账号接下来获取 cookies 与 api_user 的值。
 
-通过 F12 工具，切到 Application 面板，拿到新版 `new_api_refresh` 的值和 `new_api_has_session=1`。旧版账号则拿 `session` 的值。最好重新登录后再复制，会话可能提前失效，失效后会返回 401。
+通过 F12 工具，切到 Application 面板，拿到新版 `new_api_refresh` 的值和 `new_api_has_session=1`。这个 Cookie 通常带有 `/api/user/auth` 路径和 HttpOnly 属性，在普通 Cookie 列表中可能不会显示。可以把浏览器导出的 Cookie 数组直接放入配置，也可以填写完整的 `Set-Cookie` 文本，脚本会忽略 `Path`、`Expires` 等属性。旧版账号则拿 `session` 的值。最好重新登录后再复制，会话可能提前失效，失效后会返回 401。
 
 ![获取 cookies](./assets/request-session.png)
 

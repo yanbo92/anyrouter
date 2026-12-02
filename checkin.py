@@ -64,10 +64,20 @@ def parse_cookies(cookies_data):
 
 	if isinstance(cookies_data, str):
 		cookies_dict = {}
+		cookie_attributes = {
+			'domain',
+			'expires',
+			'httponly',
+			'max-age',
+			'path',
+			'samesite',
+			'secure',
+		}
 		for cookie in cookies_data.split(';'):
 			if '=' in cookie:
 				key, value = cookie.strip().split('=', 1)
-				cookies_dict[key] = value
+				if key.lower() not in cookie_attributes:
+					cookies_dict[key] = value
 		return cookies_dict
 	return {}
 
@@ -233,14 +243,15 @@ async def check_in_account(account_info, account_index):
 			'Accept': 'application/json, text/plain, */*',
 			'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
 			'Accept-Encoding': 'gzip, deflate, br, zstd',
-			'Referer': 'https://anyrouter.top/console',
+			'Referer': 'https://anyrouter.top/dashboard/overview',
 			'Origin': 'https://anyrouter.top',
 			'Connection': 'keep-alive',
 			'Sec-Fetch-Dest': 'empty',
 			'Sec-Fetch-Mode': 'cors',
 			'Sec-Fetch-Site': 'same-origin',
-			'new-api-user': api_user,
 		}
+		if api_user:
+			headers['new-api-user'] = api_user
 
 		# 新版 New API 使用 refresh cookie 换取短期 dashboard token。
 		refreshed_auth = None
