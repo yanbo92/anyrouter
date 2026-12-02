@@ -38,10 +38,18 @@ async def main():
 		page = await context.new_page()
 		api_requests = []
 		api_responses = []
+		request_payloads = []
 
 		def capture_request(request):
 			if '/api/' in request.url:
 				api_requests.append(f'{request.method} {request.url}')
+				if request.method in {'POST', 'PUT', 'PATCH'}:
+					try:
+						payload = request.post_data_json if request.post_data else None
+					except Exception:
+						payload = None
+					keys = sorted(payload) if isinstance(payload, dict) else []
+					request_payloads.append((request.method, request.url, keys))
 
 		def capture_response(response):
 			if '/api/' not in response.url:
@@ -97,6 +105,26 @@ async def main():
 		print('API_RESPONSES')
 		for status, method, url in api_responses:
 			print(f'- {status} {method} {url}')
+		print('REQUEST_PAYLOAD_KEYS')
+		for method, url, keys in request_payloads:
+			print(f'- {method} {url} keys={keys}')
+		username = page.locator('input[name="username"]:visible')
+		password = page.locator('input[name="password"]:visible')
+		if await username.count() and await password.count():
+			await username.fill('probe@example.invalid')
+			await password.fill('invalid-probe-password')
+			await page.get_by_role('button', name='Sign in', exact=True).click()
+			await page.wait_for_timeout(2000)
+		print('AFTER_PROBE_URL', page.url)
+		print('AFTER_PROBE_REQUESTS')
+		for request in dict.fromkeys(api_requests):
+			print(f'- {request}')
+		print('AFTER_PROBE_RESPONSES')
+		for status, method, url in api_responses:
+			print(f'- {status} {method} {url}')
+		print('AFTER_PROBE_PAYLOAD_KEYS')
+		for method, url, keys in request_payloads:
+			print(f'- {method} {url} keys={keys}')
 		print('SCRIPT_API_REFERENCES')
 		script_urls = await page.locator('script[src]').evaluate_all('elements => elements.map(element => element.src)')
 		for script_url in script_urls:
