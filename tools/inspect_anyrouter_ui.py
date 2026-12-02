@@ -126,7 +126,11 @@ async def main():
 		for method, url, keys in request_payloads:
 			print(f'- {method} {url} keys={keys}')
 		print('SCRIPT_API_REFERENCES')
-		script_urls = await page.locator('script[src]').evaluate_all('elements => elements.map(element => element.src)')
+		script_urls = await page.evaluate(
+			"performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('.js'))"
+		)
+		for script_url in dict.fromkeys(script_urls):
+			print(f'- {script_url}')
 		for script_url in script_urls:
 			try:
 				content = await page.evaluate("url => fetch(url).then(response => response.text())", script_url)
@@ -134,6 +138,8 @@ async def main():
 				continue
 			for match in re.finditer(r'.{0,100}/api/.{0,160}', content):
 				print(f'- {script_url.rsplit("/", 1)[-1]}: {" ".join(match.group().split())}')
+			for match in re.finditer(r'.{0,120}(?:sign.?in|login|username|password).{0,180}', content, re.IGNORECASE):
+				print(f'- AUTH {script_url.rsplit("/", 1)[-1]}: {" ".join(match.group().split())}')
 		await browser.close()
 
 
