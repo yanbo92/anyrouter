@@ -234,13 +234,23 @@ def panel_checkin_data(response, permission):
 	return data
 
 
-def check_in_with_panel_token(token, account_name):
+def check_in_with_panel_token(token, account_name, waf_cookies):
 	"""用面板访问令牌查询状态，按需签到并读取余额。"""
-	headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
+	headers = {
+		'Authorization': f'Bearer {token}',
+		'Accept': 'application/json, text/plain, */*',
+		'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+		'Referer': 'https://anyrouter.top/dashboard/overview',
+		'Origin': 'https://anyrouter.top',
+		'Sec-Fetch-Dest': 'empty',
+		'Sec-Fetch-Mode': 'cors',
+		'Sec-Fetch-Site': 'same-origin',
+	}
 	month = datetime.now(ZoneInfo('Asia/Shanghai')).strftime('%Y-%m')
 
 	with httpx.Client(timeout=30.0) as client:
 		try:
+			client.cookies.update(waf_cookies)
 			response = client.get(CHECKIN_URL, params={'month': month}, headers=headers)
 			data = panel_checkin_data(response, '查看')
 			if data.get('enabled') is False:
@@ -290,7 +300,11 @@ async def check_in_account(account_info, account_index):
 	print(f'\n[PROCESSING] Starting to process {account_name}')
 
 	if 'access_token' in account_info:
-		return check_in_with_panel_token(account_info['access_token'], account_name)
+		waf_cookies = await get_waf_cookies_with_playwright(account_name)
+		if not waf_cookies:
+			print(f'[FAILED] {account_name}: Unable to get WAF cookies')
+			return False, '获取边缘 Cookie 失败', 0, None
+		return check_in_with_panel_token(account_info['access_token'], account_name, waf_cookies)
 
 	# 解析账号配置
 	cookies_data = account_info.get('cookies', {})

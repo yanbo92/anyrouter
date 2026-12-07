@@ -20,6 +20,11 @@ def test_panel_token_checkin_sends_bark(case, monkeypatch, capsys):
 		monkeypatch.delenv(name, raising=False)
 	monkeypatch.setattr(checkin, 'notify', NotificationKit())
 
+	async def get_waf_cookies(account_name):
+		return {'acw_tc': 'waf1', 'cdn_sec_tc': 'waf2', 'acw_sc__v2': 'waf3'}
+
+	monkeypatch.setattr(checkin, 'get_waf_cookies_with_playwright', get_waf_cookies)
+
 	requests = []
 	notifications = []
 
@@ -32,7 +37,7 @@ def test_panel_token_checkin_sends_bark(case, monkeypatch, capsys):
 
 		assert request.url.host == 'anyrouter.top'
 		assert request.headers['Authorization'] == f'Bearer {token}'
-		assert 'Cookie' not in request.headers
+		assert all(name in request.headers['Cookie'] for name in ['acw_tc=', 'cdn_sec_tc=', 'acw_sc__v2='])
 		requests.append((request.method, request.url.path))
 
 		if request.url.path == '/api/user/self':
