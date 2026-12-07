@@ -6,6 +6,7 @@ AnyRouter.top 自动签到脚本
 import asyncio
 import json
 import os
+import re
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -18,16 +19,24 @@ from notify import notify
 
 load_dotenv()
 
+CHECKIN_URL = 'https://anyrouter.top/api/user/checkin'
+QUOTA_PER_DOLLAR = 500000
+
+
+def is_panel_token(token):
+	return isinstance(token, str) and re.fullmatch(r'nap_[A-Za-z0-9_-]+', token) is not None
+
 
 def load_accounts():
 	"""从环境变量加载多账号配置"""
+	access_token = os.getenv('ANYROUTER_ACCESS_TOKEN', '').strip()
 	accounts_str = os.getenv('ANYROUTER_ACCOUNTS')
-	if not accounts_str:
-		print('ERROR: ANYROUTER_ACCOUNTS environment variable not found')
+	if not access_token and not accounts_str:
+		print('ERROR: Set ANYROUTER_ACCESS_TOKEN or ANYROUTER_ACCOUNTS')
 		return None
 
 	try:
-		accounts_data = json.loads(accounts_str)
+		accounts_data = [{'access_token': access_token}] if access_token else json.loads(accounts_str)
 
 		# 检查是否为数组格式
 		if not isinstance(accounts_data, list):
@@ -39,6 +48,11 @@ def load_accounts():
 			if not isinstance(account, dict):
 				print(f'ERROR: Account {i + 1} configuration format is incorrect')
 				return None
+			if 'access_token' in account:
+				if not is_panel_token(account['access_token']):
+					print(f'ERROR: Account {i + 1}: expected a nap_ panel access token')
+					return None
+				continue
 			cookies = parse_cookies(account.get('cookies', {}))
 			if 'cookies' not in account or ('api_user' not in account and 'new_api_refresh' not in cookies):
 				print(f'ERROR: Account {i + 1} missing required fields (cookies, api_user or new_api_refresh)')
@@ -182,8 +196,8 @@ def get_user_info(client, headers):
 			data = response.json()
 			if data.get('success'):
 				user_data = data.get('data', {})
-				quota = round(user_data.get('quota', 0) / 500000, 2)
-				used_quota = round(user_data.get('used_quota', 0) / 500000, 2)
+				quota = round(user_data.get('quota', 0) / QUOTA_PER_DOLLAR, 2)
+				used_quota = round(user_data.get('used_quota', 0) / QUOTA_PER_DOLLAR, 2)
 				return {
 					'quota': quota,
 					'used_quota': used_quota,
@@ -195,6 +209,71 @@ def get_user_info(client, headers):
 			'display_text': f'[FAIL] Failed to get user info: {str(e)[:50]}...'
 		}
 	return None
+
+
+def panel_checkin_data(response, permission):
+	"""读取签到响应，避免把边缘拦截页面或错误正文写入通知。"""
+	if response.headers.get('x-tengine-error') or response.headers.get('content-type', '').startswith('text/html'):
+		raise ValueError(f'站点返回 HTML 或边缘层错误（HTTP {response.status_code}）')
+	if response.status_code == 401:
+		raise ValueError('访问令牌认证失败（HTTP 401）')
+	if response.status_code == 403:
+		raise ValueError(f'请求被拒绝（HTTP 403），请核对令牌的「钱包 → {permission}」权限')
+	if response.status_code != 200:
+		raise ValueError(f'请求失败（HTTP {response.status_code}）')
+
+	try:
+		payload = response.json()
+	except ValueError:
+		raise ValueError('签到接口未返回有效 JSON') from None
+	if not isinstance(payload, dict) or payload.get('success') is not True:
+		raise ValueError('签到接口返回失败')
+	data = payload.get('data')
+	if not isinstance(data, dict):
+		raise ValueError('签到响应缺少数据')
+	return data
+
+
+def check_in_with_panel_token(token, account_name):
+	"""用面板访问令牌查询状态，按需签到并读取余额。"""
+	headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
+	month = datetime.now(ZoneInfo('Asia/Shanghai')).strftime('%Y-%m')
+
+	with httpx.Client(timeout=30.0) as client:
+		try:
+			response = client.get(CHECKIN_URL, params={'month': month}, headers=headers)
+			data = panel_checkin_data(response, '查看')
+			if data.get('enabled') is False:
+				raise ValueError('站点未开启签到')
+			stats = data.get('stats')
+			if not isinstance(stats, dict) or not isinstance(stats.get('checked_in_today'), bool):
+				raise ValueError('签到响应缺少今日签到状态')
+
+			reward = 0
+			result = '今日已签到'
+			if not stats['checked_in_today']:
+				response = client.post(CHECKIN_URL, headers=headers)
+				data = panel_checkin_data(response, '编辑')
+				awarded = data.get('quota_awarded')
+				result = '签到成功'
+				if type(awarded) in (int, float):
+					reward = round(awarded / QUOTA_PER_DOLLAR, 2)
+					result += f'，奖励 ${reward:g}'
+
+			user_info = get_user_info(client, headers)
+			if user_info and 'quota' in user_info:
+				result += f'\n💰 当前余额: ${user_info["quota"]:g}\n📊 已用额度: ${user_info["used_quota"]:g}'
+			else:
+				user_info = None
+				result += '\n余额查询不可用'
+			print(f'[SUCCESS] {account_name}: {result}')
+			return True, result, reward, user_info
+		except httpx.HTTPError as error:
+			reason = f'网络请求失败（{type(error).__name__}）'
+		except ValueError as error:
+			reason = str(error)
+		print(f'[FAILED] {account_name}: {reason}')
+		return False, reason, 0, None
 
 
 async def check_in_account(account_info, account_index):
@@ -209,6 +288,9 @@ async def check_in_account(account_info, account_index):
 	"""
 	account_name = f'Account {account_index + 1}'
 	print(f'\n[PROCESSING] Starting to process {account_name}')
+
+	if 'access_token' in account_info:
+		return check_in_with_panel_token(account_info['access_token'], account_name)
 
 	# 解析账号配置
 	cookies_data = account_info.get('cookies', {})
@@ -279,7 +361,7 @@ async def check_in_account(account_info, account_index):
 		checkin_headers = headers.copy()
 		checkin_headers.update({'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest'})
 
-		response = client.post('https://anyrouter.top/api/user/checkin', headers=checkin_headers, timeout=30)
+		response = client.post(CHECKIN_URL, headers=checkin_headers, timeout=30)
 		if response.status_code == 404:
 			# Keep compatibility with the legacy New API route during rollout.
 			response = client.post('https://anyrouter.top/api/user/sign_in', headers=checkin_headers, timeout=30)
@@ -345,7 +427,7 @@ async def main():
 	tz = ZoneInfo('Asia/Shanghai')
 	start_time = datetime.now(tz)
 
-	print('[SYSTEM] AnyRouter.top multi-account auto check-in script started (using Playwright)')
+	print('[SYSTEM] AnyRouter.top multi-account auto check-in script started')
 	print(f'[TIME] Execution time: {start_time.strftime("%Y-%m-%d %H:%M:%S")}')
 
 	# 加载账号配置

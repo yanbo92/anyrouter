@@ -10,6 +10,7 @@ jobs:
     environment: production
     env:
       PYTHONIOENCODING: utf-8
+      PANEL_TOKEN_CONFIGURED: ${{ secrets.ANYROUTER_ACCESS_TOKEN != '' }}
     steps:
     - uses: actions/checkout@v4
 
@@ -28,6 +29,7 @@ jobs:
         echo "✅ 环境初始化完成"
 
     - name: 获取 Playwright 版本
+      if: env.PANEL_TOKEN_CONFIGURED != 'true'
       id: playwright-version
       run: |
         $version = uv run python -c "import importlib.metadata; print(importlib.metadata.version('playwright'))"
@@ -35,6 +37,7 @@ jobs:
         echo "Playwright version: $version"
 
     - name: 缓存 Playwright 浏览器
+      if: env.PANEL_TOKEN_CONFIGURED != 'true'
       uses: actions/cache@v4
       id: playwright-cache
       with:
@@ -44,13 +47,14 @@ jobs:
           ${{ runner.os }}-playwright-
 
     - name: 安装 Playwright 浏览器
-      if: steps.playwright-cache.outputs.cache-hit != 'true'
+      if: env.PANEL_TOKEN_CONFIGURED != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
       run: |
         echo "缓存未命中，开始安装 Playwright 浏览器..."
         uv run playwright install chromium --with-deps
 
     - name: 执行签到
       env:
+        ANYROUTER_ACCESS_TOKEN: ${{ secrets.ANYROUTER_ACCESS_TOKEN }}
         ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
         BARK_URL: ${{ secrets.BARK_URL }}
         DINGDING_WEBHOOK: ${{ secrets.DINGDING_WEBHOOK }}

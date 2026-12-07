@@ -10,7 +10,7 @@
 
 - ✅ 单个/多账号自动签到
 - ✅ 多种机器人通知（可选）
-- ✅ 绕过 WAF 限制
+- ✅ 支持面板访问令牌（`nap_`）
 
 ## 使用方法
 
@@ -18,20 +18,9 @@
 
 点击右上角的 "Fork" 按钮，将本仓库 fork 到你的账户。
 
-### 2. 获取账号信息
+### 2. 创建面板访问令牌
 
-对于每个需要签到的账号，你需要获取身份 Cookie。旧版账号还需要 `api_user`，新版账号使用 `new_api_refresh` Cookie 后可以从刷新响应中自动获取用户 ID。
-
-#### 获取 Cookies：
-1. 打开浏览器，访问 https://anyrouter.top/
-2. 登录你的账户
-3. 打开开发者工具 (F12)
-4. 切换到 "Application" 或 "存储" 选项卡
-5. 找到 "Cookies" 选项
-6. 复制所有 cookies。新版重点确认存在 `new_api_refresh` 和 `new_api_has_session`
-
-#### 获取 API User：
-旧版账号需要在 Network 面板中找到 `New-Api-User` 请求头。使用 `new_api_refresh` 的新版账号可以省略此字段。
+登录 AnyRouter，在「安全与访问 → 访问令牌」创建以 `nap_` 开头的令牌。勾选「钱包 → 查看、编辑」用于查询签到状态和提交签到。需要在通知里显示余额时，再勾选「个人资料 → 查看」。
 
 ### 3. 设置 GitHub Environment Secret
 
@@ -39,42 +28,25 @@
 2. 在左侧菜单中找到 "Environments" -> "New environment"
 3. 新建一个名为 `production` 的环境
 4. 点击新建的 `production` 环境进入环境配置页
-5. 点击 "Add environment secret" 创建 secret：
-   - Name: `ANYROUTER_ACCOUNTS`
-   - Value: 你的多账号配置数据
+5. 单账号添加 `ANYROUTER_ACCESS_TOKEN`，值为完整的 `nap_` 令牌。配置后 Action 使用该账号签到。
+6. 如需 Bark 通知，在同一环境设置 `BARK_URL`，填入完整推送地址。
 
 ### 4. 多账号配置格式
 
-支持单个与多个
+多账号将以下 JSON 写入 `ANYROUTER_ACCOUNTS`，并留空 `ANYROUTER_ACCESS_TOKEN`。
 
 ```json
 [
   {
-    "cookies": {
-      "session": "account1_session_value"
-    },
-    "api_user": "account1_api_user_id"
+    "access_token": "nap_example1"
   },
   {
-    "cookies": {
-      "session": "account2_session_value"
-    },
-    "api_user": "account2_api_user_id"
+    "access_token": "nap_example2"
   }
 ]
 ```
 
-浏览器导出的 Cookie 数组也可以直接放入 `cookies` 字段。新版 New API 使用 `new_api_refresh` 换取短期访问令牌，`session` Cookie 属于旧版登录格式。
-
-旧版账号接下来获取 cookies 与 api_user 的值。
-
-通过 F12 工具，切到 Application 面板，拿到新版 `new_api_refresh` 的值和 `new_api_has_session=1`。这个 Cookie 通常带有 `/api/user/auth` 路径和 HttpOnly 属性，在普通 Cookie 列表中可能不会显示。可以把浏览器导出的 Cookie 数组直接放入配置，也可以填写完整的 `Set-Cookie` 文本，脚本会忽略 `Path`、`Expires` 等属性。旧版账号则拿 `session` 的值。最好重新登录后再复制，会话可能提前失效，失效后会返回 401。
-
-![获取 cookies](./assets/request-session.png)
-
-通过 F12 工具，切到 Network 面板，可以过滤下，只要 Fetch/XHR，找到带 `New-Api-User`，这个值正常是 5 位数，如果是负数或者个位数，正常是未登录。
-
-![获取 api_user](./assets/request-api-user.png)
+兼容已有 Cookie 配置。旧版账号可继续在 `ANYROUTER_ACCOUNTS` 中配置 `cookies` 和 `api_user`，已有 `new_api_refresh` 配置也可以继续使用。
 
 ### 5. 启用 GitHub Actions
 
@@ -100,32 +72,10 @@
 
 ## 注意事项
 
-- 请确保每个账号的 cookies 和 API User 都是正确的
 - 可以在 Actions 页面查看详细的运行日志
 - 支持部分账号失败，只要有账号成功签到，整个任务就不会失败
-- 报 401 错误，请重新获取 cookies，理论 1 个月失效，但有 Bug，详见 [#6](https://github.com/millylee/anyrouter-check-in/issues/6)
+- 使用面板令牌时，今日已签到会计为成功，脚本会跳过提交并发送结果通知。
 - 请求 200，但出现 Error 1040（08004）：Too many connections，官方数据库问题，目前已修复，但遇到几次了，详见 [#7](https://github.com/millylee/anyrouter-check-in/issues/7)
-
-## 配置示例
-
-假设你有两个账号需要签到：
-
-```json
-[
-  {
-    "cookies": {
-      "session": "abc123session"
-    },
-    "api_user": "user123"
-  },
-  {
-    "cookies": {
-      "session": "xyz789session"
-    },
-    "api_user": "user456"
-  }
-]
-```
 
 ## 开启通知
 
@@ -163,13 +113,9 @@
 
 ## 故障排除
 
-如果签到失败，请检查：
-
-1. 账号配置格式是否正确
-2. cookies 是否过期
-3. API User 是否正确
-4. 网站是否更改了签到接口
-5. 查看 Actions 运行日志获取详细错误信息
+- `HTTP 401` 通常表示凭据无效或已过期，检查当前配置的令牌或 Cookie。
+- `HTTP 403` 时核对令牌的权限。若只有余额不可用，确认是否授予「个人资料 → 查看」。
+- 收到 HTML 或边缘层错误时，查看 Actions 日志确认请求结果。HTTP 200 的 HTML 响应不会计入成功。
 
 ## 本地开发环境设置
 
@@ -179,7 +125,7 @@
 # 安装所有依赖
 uv sync --dev
 
-# 安装 Playwright 浏览器
+# 使用 Cookie 配置时安装 Playwright 浏览器
 playwright install chromium
 
 # 激活uv环境
@@ -192,9 +138,6 @@ uv run checkin.py
 
 ```bash
 uv sync --dev
-
-# 安装 Playwright 浏览器
-playwright install chromium
 
 # 运行测试
 uv run pytest tests/
